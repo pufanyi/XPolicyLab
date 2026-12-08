@@ -1,8 +1,17 @@
 """Exact action-step history, isolated by evaluation and environment."""
 
 from collections import deque
+from dataclasses import dataclass
 
 import numpy as np
+
+
+@dataclass(eq=False)
+class HistoryFrame:
+    """One camera frame paired with its optional cached CPU AE history embedding."""
+
+    image: np.ndarray
+    embedding: object = None
 
 
 class CameraHistory:
@@ -34,3 +43,25 @@ class CameraHistory:
             for key in list(self._states):
                 if key[0] == evaluation_id:
                     del self._states[key]
+
+
+class CachedCameraHistory(CameraHistory):
+    """Ring buffer owning each raw image together with its cached CPU AE tokens."""
+
+    def update(self, image, *, evaluation_id, env_idx):
+        super().update(image, evaluation_id=evaluation_id, env_idx=env_idx)
+        queue = self._states[evaluation_id, env_idx]
+        queue[-1] = HistoryFrame(queue[-1])
+
+    def current(self, evaluation_id, env_idx):
+        return self._states[evaluation_id, env_idx][-1]
+
+    def selected(self, evaluation_id, env_idx):
+        return super().frames_for(evaluation_id=evaluation_id, env_idx=env_idx)
+
+    def frames_for(self, *, evaluation_id, env_idx):
+        # Preserve the raw-image API while sharing the same ring buffer.
+        return [
+            frame.image if frame is not None else None
+            for frame in self.selected(evaluation_id, env_idx)
+        ]
